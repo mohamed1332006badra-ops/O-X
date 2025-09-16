@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لعبة إكس-أو</title>
+  <style>
+    body {
+      font-family: 'Cairo', sans-serif;
+      background: linear-gradient(135deg, #4e54c8, #8f94fb);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      color: #fff;
+      overflow: hidden;
+    }
+    h1, h2 {
+      margin-bottom: 20px;
+      animation: fadeInDown 1s ease;
+    }
+    #startScreen, #gameContainer {
+      text-align: center;
+      animation: fadeIn 1s ease;
+    }
+    #game {
+      display: grid;
+      grid-template-columns: repeat(3, 100px);
+      grid-template-rows: repeat(3, 100px);
+      gap: 5px;
+      margin: 20px auto;
+    }
+    .cell {
+      width: 100px;
+      height: 100px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.5em;
+      cursor: pointer;
+      transition: background 0.3s, transform 0.3s;
+      animation: fadeInScale 0.6s ease;
+    }
+    .cell:hover {
+      background: rgba(255,255,255,0.3);
+      transform: scale(1.05);
+    }
+    #status {
+      margin: 20px;
+      font-size: 1.2em;
+    }
+    button, select {
+      background: #ff9800;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 1em;
+      color: #fff;
+      transition: background 0.3s;
+      margin: 5px;
+    }
+    button:hover, select:hover {
+      background: #e68900;
+    }
+    #scores {
+      margin-top: 15px;
+    }
+    canvas#confettiCanvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 999;
+    }
+    @keyframes fadeIn {
+      from {opacity: 0;} to {opacity: 1;}
+    }
+    @keyframes fadeInDown {
+      from {opacity: 0; transform: translateY(-20px);} to {opacity: 1; transform: translateY(0);}
+    }
+    @keyframes fadeInScale {
+      from {opacity: 0; transform: scale(0.8);} to {opacity: 1; transform: scale(1);}
+    }
+  </style>
+</head>
+<body>
+  <canvas id="confettiCanvas"></canvas>
+
+  <div id="startScreen">
+    <h1>🎮 لعبة إكس-أو</h1>
+    <h2>هذه اللعبة صممت بواسطة المهندس محمد احمد بدرة</h2>
+    <p>اختر مستوى الصعوبة:</p>
+    <select id="difficulty">
+      <option value="easy">سهل 🎲</option>
+      <option value="medium">متوسط 🙂</option>
+      <option value="hard">صعب 🧠</option>
+    </select>
+    <br>
+    <button onclick="startGame()">▶️ ابدأ اللعب</button>
+  </div>
+
+  <div id="gameContainer" style="display:none;">
+    <div id="game"></div>
+    <div id="status">دور اللاعب X</div>
+    <button onclick="restartGame()">🔄 إعادة اللعب</button>
+    <button onclick="toggleMusic()">🎵 تشغيل/إيقاف الموسيقى</button>
+    <button onclick="goHome()">🏠 رجوع للرئيسية</button>
+    <button onclick="resetScores()">🗑️ مسح النتائج</button>
+    <div id="scores">X: 0 | O: 0 | تعادل: 0</div>
+  </div>
+
+  <!-- الأصوات -->
+  <audio id="clickSound" src="https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg"></audio>
+  <audio id="winSound" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+  <audio id="drawSound" src="https://actions.google.com/sounds/v1/cartoon/pop.ogg"></audio>
+  <audio id="bgMusic" src="https://cdn.pixabay.com/download/audio/2021/12/20/audio_b5f278f1a1.mp3" loop></audio>
+
+  <script>
+    const startScreen = document.getElementById('startScreen');
+    const gameContainer = document.getElementById('gameContainer');
+    const gameDiv = document.getElementById('game');
+    const statusDiv = document.getElementById('status');
+    const scoresDiv = document.getElementById('scores');
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const ctx = confettiCanvas.getContext('2d');
+
+    const clickSound = document.getElementById('clickSound');
+    const winSound = document.getElementById('winSound');
+    const drawSound = document.getElementById('drawSound');
+    const bgMusic = document.getElementById('bgMusic');
+
+    let board = Array(9).fill(null);
+    let currentPlayer = 'X';
+    let scores = JSON.parse(localStorage.getItem('ticTacToeScores')) || {X: 0, O: 0, D: 0};
+    let gameOver = false;
+    let difficulty = 'easy';
+
+    function startGame() {
+      difficulty = document.getElementById('difficulty').value;
+      startScreen.style.display = 'none';
+      gameContainer.style.display = 'block';
+      restartGame();
+      updateScores();
+    }
+
+    function goHome() {
+      gameContainer.style.display = 'none';
+      startScreen.style.display = 'block';
+      restartGame();
+    }
+
+    // إنشاء الخلايا
+    for (let i = 0; i < 9; i++) {
+      const cell = document.createElement('div');
+      cell.classList.add('cell');
+      cell.dataset.index = i;
+      cell.addEventListener('click', handleMove);
+      gameDiv.appendChild(cell);
+    }
+
+    function handleMove(e) {
+      const index = e.target.dataset.index;
+      if (!board[index] && !gameOver) {
+        makeMove(index, currentPlayer);
+        if (!gameOver && currentPlayer === 'O') {
+          setTimeout(computerMove, 500);
+        }
+      }
+    }
+
+    function makeMove(index, player) {
+      board[index] = player;
+      document.querySelectorAll('.cell')[index].textContent = player;
+      clickSound.currentTime = 0;
+      clickSound.play();
+
+      if (checkWinner(player)) {
+        statusDiv.textContent = `🎉 اللاعب ${player} فاز!`;
+        scores[player]++;
+        winSound.play();
+        gameOver = true;
+        launchConfetti();
+      } else if (board.every(cell => cell)) {
+        statusDiv.textContent = "🤝 تعادل!";
+        scores.D++;
+        drawSound.play();
+        gameOver = true;
+        launchConfetti();
+      } else {
+        currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+        statusDiv.textContent = `دور اللاعب ${currentPlayer}`;
+      }
+      updateScores();
+    }
+
+    function computerMove() {
+      let index;
+      if (difficulty === 'easy') {
+        const empty = board.map((v,i) => v ? null : i).filter(v => v !== null);
+        index = empty[Math.floor(Math.random() * empty.length)];
+      } else if (difficulty === 'medium') {
+        index = findBestMove('O', 'X') || randomMove();
+      } else {
+        index = minimax(board, 'O').index;
+      }
+      makeMove(index, 'O');
+    }
+
+    function randomMove() {
+      const empty = board.map((v,i) => v ? null : i).filter(v => v !== null);
+      return empty[Math.floor(Math.random() * empty.length)];
+    }
+
+    function findBestMove(player, opponent) {
+      const wins = [
+        [0,1,2],[3,4,5],[6,7,8],
+        [0,3,6],[1,4,7],[2,5,8],
+        [0,4,8],[2,4,6]
+      ];
+      for (let comb of wins) {
+        const vals = comb.map(i => board[i]);
+        if (vals.filter(v => v === player).length === 2 && vals.includes(null)) {
+          return comb[vals.indexOf(null)];
+        }
+        if (vals.filter(v => v === opponent).length === 2 && vals.includes(null)) {
+          return comb[vals.indexOf(null)];
+        }
+      }
+      return null;
+    }
+
+    function minimax(newBoard, player) {
+      const availSpots = newBoard.map((v,i) => v ? null : i).filter(v => v !== null);
+      if (checkWinner('X', newBoard)) return {score: -10};
+      if (checkWinner('O', newBoard)) return {score: 10};
+      if (availSpots.length === 0) return {score: 0};
+
+      let moves = [];
+      for (let i of availSpots) {
+        let move = {};
+        move.index = i;
+        newBoard[i] = player;
+        if (player === 'O') {
+          let result = minimax(newBoard, 'X');
+          move.score = result.score;
+        } else {
+          let result = minimax(newBoard, 'O');
+          move.score = result.score;
+        }
+        newBoard[i] = null;
+        moves.push(move);
+      }
+      let bestMove;
+      if (player === 'O') {
+        let bestScore = -10000;
+        for (let m of moves) {
+          if (m.score > bestScore) {bestScore = m.score; bestMove = m;}
+        }
+      } else {
+        let bestScore = 10000;
+        for (let m of moves) {
+          if (m.score < bestScore) {bestScore = m.score; bestMove = m;}
+        }
+      }
+      return bestMove;
+    }
+
+    function checkWinner(player, b = board) {
+      const wins = [
+        [0,1,2],[3,4,5],[6,7,8],
+        [0,3,6],[1,4,7],[2,5,8],
+        [0,4,8],[2,4,6]
+      ];
+      return wins.some(comb => comb.every(idx => b[idx] === player));
+    }
+
+    function restartGame() {
+      board.fill(null);
+      document.querySelectorAll('.cell').forEach(cell => cell.textContent = '');
+      currentPlayer = 'X';
+      statusDiv.textContent = "دور اللاعب X";
+      gameOver = false;
+    }
+
+    function updateScores() {
+      scoresDiv.textContent = `X: ${scores.X} | O: ${scores.O} | تعادل: ${scores.D}`;
+      localStorage.setItem('ticTacToeScores', JSON.stringify(scores));
+    }
+
+    function resetScores() {
+      scores = {X: 0, O: 0, D: 0};
+      updateScores();
+    }
+
+    function toggleMusic() {
+      if (bgMusic.paused) {
+        bgMusic.volume = 0.3;
+        bgMusic.play();
+      } else {
+        bgMusic.pause();
+      }
+    }
+
+    // -------- انفجار الألوان --------
+    function launchConfetti() {
+      resizeCanvas();
+      let particles = [];
+      for (let i = 0; i < 100; i++) {
+        particles.push({
+          x: confettiCanvas.width/2,
+          y: confettiCanvas.height/2,
+          color: `hsl(${Math.random()*360},100%,50%)`,
+          radius: Math.random()*6+2,
+          dx: (Math.random()-0.5)*6,
+          dy: (Math.random()-0.5)*6
+        });
+      }
+      let start = Date.now();
+      function animate() {
+        ctx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height);
+        for (let p of particles) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2);
+          ctx.fillStyle = p.color;
+          ctx.fill();
+          p.x += p.dx;
+          p.y += p.dy;
+          p.dy += 0.05;
+        }
+        if (Date.now() - start < 2000) {
+          requestAnimationFrame(animate);
+        } else {
+          ctx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height);
+        }
+      }
+      animate();
+    }
+
+    function resizeCanvas() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    updateScores();
+  </script>
+</body>
+</html>
